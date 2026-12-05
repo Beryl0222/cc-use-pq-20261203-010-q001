@@ -19,6 +19,8 @@
 
 - pack 写出归档，支持 levels、block、budget。预算至少须能保留画幅大小、区域和有效位图。没有预算时仍受 64 MiB 文件和数据段数量限制，请看返回的 lossless。
 - decode 可用 packets 选择解码的前几个完整数据段。trim 把指定层另存完整可读取的文件。preview 裁剪由所选层还原的画格。
+- window 只展开矩形依赖的系数块和必要邻域并做局部反变换，像素、缺测位置和裁剪后的重点区域与“同层整幅解码再裁剪”完全一致；返回实际读取的数据段数、字节数和峰值工作区。window-plan 只给依赖和读取依据、不解码载荷。可用 --max-packets、--max-bytes 限额，无法在限额内完成时明确报错，不会在后台改用整幅工作区。
+- prepare-index 为归档生成可重用的局部读取信息（默认写到 归档名.cwi-index.json），记录每个数据段的偏移、长度、校验和以及文件长度、SHA-256 和封装头校验。verify-index 做轻量绑定核对，加 --full 1 复核摘要和每段 CRC。文件在准备后被截短或替换会被拒绝；读取时损坏的段会定位到具体读入字节范围。没有索引的老文件仍可直接 window，读取依据会如实标注 full-scan（变长数据段只能整文件扫描建索引）。
 - inspect 和 spectrum 分别显示实际归档的段信息及原图子带统计。coverage 显示行列缺测区间和重点区域有效覆盖。
 - quality 比较共同观测像素的误差。progress 检查递增的几个数据段边界。profiles 可用多套 levels 与 block 比较同一额度，每套配置另有 name。limits 提供 meanAbsoluteError、maxRegionError、gradientError。
 - residual 给出超过阈值的局部误差区域。atlas 生成按小格计算的灰度误差图和对应的有效位图。没有共同像素的格只在掩码中标为缺测。

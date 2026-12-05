@@ -5,7 +5,7 @@ import { partition, cursors, type Block } from '../transform/blocks.js';
 import { applyPlane } from './planes.js';
 import { type Archive, type Packet, unpack } from './archive.js';
 
-interface BlockState {
+export interface BlockState {
   block:Block;
   values:Int32Array;
   first:number;
@@ -14,7 +14,7 @@ interface BlockState {
   updates:number;
 }
 
-function next(state:BlockState|undefined,packet:Packet,block:Block):BlockState {
+export function next(state:BlockState|undefined,packet:Packet,block:Block):BlockState {
   const candidate=state??{
     block,
     values:new Int32Array(block.width*block.height),

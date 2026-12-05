@@ -2,7 +2,7 @@
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { guard, InputError, integer, object, parseRaster, plain, rect, tag } from './raster.js';
-import { layerOffsets, maxArchiveBytes, readProfile, unpack } from './codec/archive.js';
+import { layerOffsets, maxArchiveBytes, readArchivePrefix, readProfile, unpack } from './codec/archive.js';
 import { decode } from './codec/decode.js';
 import { encode } from './codec/schedule.js';
 import { atomic, Catalog, smallFile } from './review/catalog.js';
@@ -14,6 +14,9 @@ import { applyMask, emitPgm, importPgm } from './review/pgm.js';
 import { errorZones } from './review/residual.js';
 import { compare } from './review/quality.js';
 import { distribute,readShots } from './review/contact.js';
+import { readWindow, windowPlan } from './codec/window.js';
+import { indexFileName } from './codec/index.js';
+import { prepareReadInfo, auditReadInfo, checkReadInfoBinding } from './review/readinfo.js';
 
 const maxJson=40*1024*1024;
 const commands={
@@ -21,6 +24,10 @@ const commands={
   decode:'--archive FILE [--packets N --out FILE]',
   inspect:'--archive FILE [--rect X,Y,W,H]',
   preview:'--archive FILE --rect X,Y,W,H [--packets N --out FILE]',
+  window:'--archive FILE --rect X,Y,W,H [--packets N --index FILE --max-packets N --max-bytes N --out FILE]',
+  'window-plan':'--archive FILE --rect X,Y,W,H [--packets N --index FILE]',
+  'prepare-index':'--archive FILE [--index FILE]',
+  'verify-index':'--index FILE [--archive FILE]',
   quality:'--image FILE --archive FILE [--packets N]',
   progress:'--image FILE --archive FILE --stages N,N',
   spectrum:'--image FILE [--levels N --block N]',
@@ -49,7 +56,7 @@ class Args {
     for(let i=1;i<raw.length;i+=2) {
       const label=raw[i];
       const value=raw[i+1];
-      guard(/^--[a-z]+$/.test(label) && typeof value==='string' && value.length>0 &&
+      guard(/^--[a-z]+(?:-[a-z]+)*$/.test(label) && typeof value==='string' && value.length>0 &&
         !value.startsWith('--') && !this.options.has(label),'选项缺少值或重复 '+label);
       this.options.set(label,value);
     }
@@ -183,6 +190,64 @@ export function run(raw:string[]):unknown {
       args.done();
       const {width,height}=unpack(data).header;
       return emitImage(out,plain(preview(data,rectangle(rawArea,width,height),packets)));
+    }
+    case 'window': {
+      const data=archive(args);
+      const rawArea=args.take('--rect');
+      const packets=args.number('--packets');
+      const index=args.take('--index','');
+      const maxPackets=args.number('--max-packets');
+      const maxBytes=args.number('--max-bytes');
+      const out=args.take('--out','');
+      args.done();
+      const {width,height}=readArchivePrefix(data).header;
+      const report=readWindow(data,rectangle(rawArea,width,height),
+        { packets, indexFile:index||undefined, maxPackets, maxBytes });
+      const image=plain(report.raster);
+      const summary={
+        output:out||undefined,
+        packetsRead:report.packetsRead,
+        bytesRead:report.bytesRead,
+        peakWorkspaceBytes:report.peakWorkspaceBytes,
+        dependentBlocks:report.dependentBlocks,
+        totalBlocks:report.totalBlocks,
+        activeBlocks:report.activeBlocks,
+        clipped:report.clipped,
+        workRectangles:report.workRectangles,
+        frames:report.frames,
+        basis:report.basis,
+      };
+      if(out) {
+        atomic(out,JSON.stringify(image)+'\n');
+        return summary;
+      }
+      return { ...summary, image };
+    }
+    case 'window-plan': {
+      const data=archive(args);
+      const rawArea=args.take('--rect');
+      const packets=args.number('--packets');
+      const index=args.take('--index','');
+      args.done();
+      const {width,height}=readArchivePrefix(data).header;
+      return windowPlan(data,rectangle(rawArea,width,height),
+        { packets, indexFile:index||undefined });
+    }
+    case 'prepare-index': {
+      const archivePath=args.take('--archive');
+      const index=args.take('--index',indexFileName(archivePath));
+      args.done();
+      return prepareReadInfo(archivePath,index);
+    }
+    case 'verify-index': {
+      const index=args.take('--index');
+      const archivePath=args.take('--archive','');
+      const full=args.take('--full','');
+      args.done();
+      if(full) {
+        return auditReadInfo(index,archivePath||undefined);
+      }
+      return checkReadInfoBinding(index,archivePath||undefined);
     }
     case 'quality': {
       const image=raster(args);

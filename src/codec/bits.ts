@@ -102,6 +102,10 @@ export class ByteReader {
     return this.bytes.length-this.index;
   }
 
+  get position():number {
+    return this.index;
+  }
+
   take(length:number):Uint8Array {
     guard(Number.isSafeInteger(length) && length>=0 && length<=this.remaining,'数据长度与封装不一致');
     const result=this.bytes.subarray(this.index,this.index+length);

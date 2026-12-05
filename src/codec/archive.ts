@@ -94,6 +94,15 @@ function readPrefix(source:ByteReader):{header:Header;mask:Uint8Array;used:numbe
   return {header,mask:maskGrid(packed,cells),used:16+size+maskSize};
 }
 
+// Reads only the header and validity mask without scanning or CRC-checking any
+// packet frame. Window reads with a trusted index use this so a damaged packet
+// is reported at the exact frame range being read, not during a full scan.
+export function readArchivePrefix(bytes:Uint8Array):{header:Header;mask:Uint8Array;prefixBytes:number} {
+  guard(bytes.length<=maxArchiveBytes,'封装超过读取上限');
+  const {header,mask,used}=readPrefix(new ByteReader(bytes));
+  return {header,mask,prefixBytes:used};
+}
+
 export function wire(packet:Packet):Uint8Array {
   integer(packet.block,0,largestBlock,'block ID');
   integer(packet.plane,0,maxPlane,'plane');

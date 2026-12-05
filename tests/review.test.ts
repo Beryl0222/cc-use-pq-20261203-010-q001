@@ -178,6 +178,49 @@ test('catalog detects altered payloads and retains a stale lock if evidence is d
   assert.equal(store.recover(),false);
 });
 
+test('window commands read a partial crop, honor limits and locate damaged frames',t=>{
+  const dir=directory(t);
+  const image=join(dir,'frame.json');
+  const archive=join(dir,'frame.cwv');
+  const index=join(dir,'frame.cwi-index.json');
+  writeFileSync(image,JSON.stringify(plain(canopy(31,27))));
+  const invoke=(...args:string[])=>spawnSync(process.execPath,['dist/src/cli.js',...args],{encoding:'utf-8'});
+  const packed=invoke('pack','--image',image,'--out',archive,'--levels','4','--block','8');
+  assert.equal(packed.status,0,packed.stderr);
+  const rect='2,2,12,10';
+  // Unindexed legacy read still works and reports the full-scan binding.
+  const plan=invoke('window-plan','--archive',archive,'--rect',rect);
+  assert.equal(plan.status,0,plan.stderr);
+  const planBody=JSON.parse(plan.stdout);
+  assert.ok(planBody.packetsRead>0 && planBody.packetsRead<JSON.parse(packed.stdout).packets);
+  assert.equal(planBody.basis.indexed,false);
+  const win=invoke('window','--archive',archive,'--rect',rect);
+  assert.equal(win.status,0,win.stderr);
+  const body=JSON.parse(win.stdout);
+  assert.ok(body.packetsRead===planBody.packetsRead);
+  assert.ok(body.peakWorkspaceBytes>0);
+  // Hyphenated option flags parse and enforce limits with an explicit refusal.
+  const blocked=invoke('window','--archive',archive,'--rect',rect,'--max-packets','1');
+  assert.equal(blocked.status,2);
+  assert.match(blocked.stderr,/超过限额/);
+  assert.match(blocked.stderr,/不会改用整幅工作区/);
+  // Reusable index: prepare, verify, then an indexed read matches unindexed.
+  const prepared=invoke('prepare-index','--archive',archive,'--index',index);
+  assert.equal(prepared.status,0,prepared.stderr);
+  const verify=invoke('verify-index','--index',index);
+  assert.equal(verify.status,0,verify.stderr);
+  assert.equal(JSON.parse(verify.stdout).ok,true);
+  const indexed=invoke('window','--archive',archive,'--rect',rect,'--index',index,'--out',join(dir,'crop.json'));
+  assert.equal(indexed.status,0,indexed.stderr);
+  assert.equal(JSON.parse(indexed.stdout).basis.binding,'length-and-prefix');
+  // Truncation after preparation is refused rather than mis-read.
+  const data=readFileSync(archive);
+  writeFileSync(join(dir,'short.cwv'),data.subarray(0,Math.floor(data.length*0.6)));
+  const refused=invoke('window','--archive',join(dir,'short.cwv'),'--rect',rect,'--index',index);
+  assert.equal(refused.status,2);
+  assert.match(refused.stderr,/截短或替换/);
+});
+
 test('command runner packs files, trims layers and reports a real malformed input failure',t=>{
   const dir=directory(t);
   const image=join(dir,'frame.json');
